@@ -7,14 +7,30 @@ const router = express.Router();
 
 router.post('/', authenticateToken, async (req, res) => {
   try {
-    const { user_text, schema_context } = req.body;
+    const { user_text, schema_id, schema_context } = req.body;
+
+    let finalSchemaContext = schema_context || "No schema provided";
+
+    // FIX : If the user selected a saved schema, fetch the text from database
+    if(schema_id) {
+      const currentUserId = req.user.id || req.user.userId;
+      const schemaResult = await pool.query(
+        'SELECT schema_context FROM saved_schemas WHERE id = $1 AND user_id = $2',
+        [schema_id, currentUserId]
+      );
+
+      // If we found the saved schema in the database, use its text from the AI prompt
+      if(schemaResult.rows.length > 0) {
+        finalSchemaContext = schemaResult.rows[0].schema_context;
+      }
+    }
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     const prompt = `
       You are an expert SQL generator.
       Database Schema:
-      ${schema_context || "No schema provided"}
+      ${finalSchemaContext}
 
       User Question:
       ${user_text}
