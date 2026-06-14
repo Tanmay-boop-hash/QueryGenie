@@ -3,8 +3,10 @@
 > **Transform Natural Language into Production-Ready SQL.**
 > QueryGenie is a full-stack, AI-powered database assistant that allows developers and data analysts to generate complex PostgreSQL queries using plain English. By providing custom database schemas as context, it delivers highly accurate, schema-aware SQL instantly.
 
-![QueryGenie Dashboard Screenshot](./frontend/public/screenshot.png)
-*(Note: Replace the path above with your actual screenshot image path once uploaded)*
+[QueryGenie Login Page](.frontend/public/Login_page.png)
+[QueryGenie Dashboard Screenshot](./frontend/public/Dashboard.png)
+
+[Live Link: ](https://query-genie-nine.vercel.app/)
 
 ---
 
@@ -115,11 +117,17 @@ The application will be running at http://localhost:5173.
 
 --- 
 
-## Developer Journey & Engineering Challenges
-Building QueryGenie involved solving several real-world infrastructure and deployment bottlenecks:
+## Developer Journey & Engineering Challenges Encountered
+Building this as my first full-stack production grade project involved solving several real-world infrastructure and deployment bottlenecks:
+
 * **Serverless Database Migration**: Transitioned from a local Postgres instance to a Neon.tech serverless architecture, implementing conditional SSL routing in Node.js to ensure secure cloud connections without breaking the local development environment.
+
 * **Strict CORS & API Security**: Navigated cross-origin resource sharing (CORS) constraints between Vercel and Render by configuring strict origin matching and resolving trailing-slash network rejections.
+
 * **Client-Side Routing in Production**: Solved Vercel's SPA (Single Page Application) 404 refresh errors by writing custom vercel.json rewrite rules to hand routing control back to React.
+
 * **AI Output Optimization**: Upgraded to the modern @google/genai SDK and resolved token-generation latency by enforcing strict output schemas and optimizing the LLM prompt instructions.
+
+* **Hybrid Schema Resolution**: Engineered a dynamic prompt-building system that intelligently toggles between raw text inputs and database-stored schemas, preventing LLM hallucinations and ensuring precise, highly accurate SQL generation. 
 
 <!-- end list -->
