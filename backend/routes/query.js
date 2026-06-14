@@ -15,7 +15,7 @@ router.post('/', authenticateToken, async (req, res) => {
     if(schema_id) {
       const currentUserId = req.user.id || req.user.userId;
       const schemaResult = await pool.query(
-        'SELECT schema_context FROM saved_schemas WHERE id = $1 AND user_id = $2',
+        'SELECT schema_text FROM saved_schemas WHERE id = $1 AND user_id = $2',
         [schema_id, currentUserId]
       );
 

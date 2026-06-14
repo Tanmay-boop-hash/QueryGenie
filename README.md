@@ -1,4 +1,4 @@
-# 🧞‍♂️ QueryGenie
+# QueryGenie
 
 > **Transform Natural Language into Production-Ready SQL.**
 > QueryGenie is a full-stack, AI-powered database assistant that allows developers and data analysts to generate complex PostgreSQL queries using plain English. By providing custom database schemas as context, it delivers highly accurate, schema-aware SQL instantly.
@@ -47,24 +47,25 @@ QueryGenie utilizes a decoupled, modern full-stack architecture optimized for sp
 │ Google Gemini (2.5 Flash)  │ │   Neon.tech (PostgreSQL) │
 │ Generates structured SQL   │ │ Stores Users & History   │
 └────────────────────────────┘ └──────────────────────────┘
+```
 
 ---
 
 ## Tech Stack
 
 ### Frontend:
-•	React.js (Vite)
-•	Tailwind CSS
-•	React Router DOM (SPA Routing)
-•	Hosted on Vercel
+*	React.js (Vite)
+*	Tailwind CSS
+*	React Router DOM (SPA Routing)
+*	Hosted on Vercel
 ### Backend:
-•	Node.js & Express.js
-•	JSON Web Tokens (JWT) & bcrypt (Authentication)
-•	Google @google/genai SDK
-•	Hosted on Render
+*	Node.js & Express.js
+*	JSON Web Tokens (JWT) & bcrypt (Authentication)
+*	Google @google/genai SDK
+*	Hosted on Render
 ### Database:
-•	PostgreSQL (Serverless via Neon.tech)
-•	pg Node module (Connection Pooling & SSL)
+*	PostgreSQL (Serverless via Neon.tech)
+*	pg Node module (Connection Pooling & SSL)
 
 ---
 
@@ -116,8 +117,9 @@ The application will be running at http://localhost:5173.
 
 ## Developer Journey & Engineering Challenges
 Building QueryGenie involved solving several real-world infrastructure and deployment bottlenecks:
-•	*Serverless Database Migration*: Transitioned from a local Postgres instance to a Neon.tech serverless architecture, implementing conditional SSL routing in Node.js to ensure secure cloud connections without breaking the local development environment.
-•	*Strict CORS & API Security*: Navigated cross-origin resource sharing (CORS) constraints between Vercel and Render by configuring strict origin matching and resolving trailing-slash network rejections.
-•	*Client-Side Routing in Production*: Solved Vercel's SPA (Single Page Application) 404 refresh errors by writing custom vercel.json rewrite rules to hand routing control back to React.
-•	*AI Output Optimization*: Upgraded to the modern @google/genai SDK and resolved token-generation latency by enforcing strict output schemas and optimizing the LLM prompt instructions.
+* **Serverless Database Migration**: Transitioned from a local Postgres instance to a Neon.tech serverless architecture, implementing conditional SSL routing in Node.js to ensure secure cloud connections without breaking the local development environment.
+* **Strict CORS & API Security**: Navigated cross-origin resource sharing (CORS) constraints between Vercel and Render by configuring strict origin matching and resolving trailing-slash network rejections.
+* **Client-Side Routing in Production**: Solved Vercel's SPA (Single Page Application) 404 refresh errors by writing custom vercel.json rewrite rules to hand routing control back to React.
+* **AI Output Optimization**: Upgraded to the modern @google/genai SDK and resolved token-generation latency by enforcing strict output schemas and optimizing the LLM prompt instructions.
+
 <!-- end list -->
