@@ -3,10 +3,12 @@
 > **Transform Natural Language into Production-Ready SQL.**
 > QueryGenie is a full-stack, AI-powered database assistant that allows developers and data analysts to generate complex PostgreSQL queries using plain English. By providing custom database schemas as context, it delivers highly accurate, schema-aware SQL instantly.
 
-[QueryGenie Login Page](.frontend/public/Login_page.png)
-[QueryGenie Dashboard Screenshot](./frontend/public/Dashboard.png)
+[🌐 Live Link (Deployed) ](https://query-genie-nine.vercel.app/)
 
-[Live Link: ](https://query-genie-nine.vercel.app/)
+<p align="center">
+  <img src="./frontend/public/Login_page.png" alt="QueryGenie Login Page" width="45%">
+  <img src="./frontend/public/Dashboard.png" alt="QueryGenie Dashboard" width="45%">
+</p>
 
 ---
 
