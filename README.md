@@ -132,4 +132,6 @@ Building this as my first full-stack production grade project involved solving s
 
 * **Hybrid Schema Resolution**: Engineered a dynamic prompt-building system that intelligently toggles between raw text inputs and database-stored schemas, preventing LLM hallucinations and ensuring precise, highly accurate SQL generation. 
 
+* **Explainable AI:** Demystifies the "black box" of LLM generation by outputting structured JSON that includes both the raw PostgreSQL code and a human-readable, plain-English breakdown of the logic (e.g., explaining why a specific JOIN or aggregation was used).
+
 <!-- end list -->

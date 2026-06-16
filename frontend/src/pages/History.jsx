@@ -82,7 +82,7 @@ export default function History() {
                   <div className="h-2.5 w-2.5 rounded-full bg-emerald-500"></div>
                   <span className="ml-2 font-heading text-xs font-medium text-slate-400">Generated SQL</span>
                 </div>
-                <pre className="overflow-x-auto font-mono text-sm leading-relaxed text-emerald-400">
+                <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-emerald-400">
                   <code>{item.generated_sql}</code>
                 </pre>
               </div>

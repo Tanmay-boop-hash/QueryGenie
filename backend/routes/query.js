@@ -2,9 +2,6 @@ import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 import pool from '../db/pool.js'; 
 import authenticateToken from '../middleware/auth.js'; 
-import { Parser } from 'node-sql-parser';
-
-const sqlParser = new Parser();
 
 const router = express.Router();
 
@@ -68,16 +65,6 @@ router.post('/', authenticateToken, async (req, res) => {
     const generatedSql = parsedData.sql.trim();
     const explanation = parsedData.explanation;
 
-    // Validate the SQL structure 
-    let isSyntaxValid = true;
-    let syntaxError = null;
-    try{
-      sqlParser.astify(generatedSql);
-    }catch(err){
-      isSyntaxValid = false;
-      syntaxError = "Parser Warning: Potential syntax error detected.";
-    }
-
     const currentUserId = req.user.id || req.user.userId;
 
     if (!currentUserId) {
@@ -94,9 +81,7 @@ router.post('/', authenticateToken, async (req, res) => {
     res.json({ 
       history: newHistory.rows[0], 
       sql: generatedSql,
-      explanation: explanation,
-      isValid: isSyntaxValid,
-      validationError: syntaxError
+      explanation: explanation
     });
 
   } catch (error) {

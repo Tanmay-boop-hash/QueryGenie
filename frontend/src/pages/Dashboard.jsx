@@ -18,9 +18,8 @@ export default function Dashboard() {
   const [saveMessage, setSaveMessage] = useState('');
   const [isCopied, setIsCopied] = useState(false);
 
-  //STATE FOR SHOWING THE EXPLANATION AND VALIDATION
+  //STATE FOR SHOWING THE EXPLANATION
   const [explanation, setExplanation] = useState("");
-  const [isValid, setIsValid] = useState(true);
 
   
   const navigate = useNavigate();
@@ -46,7 +45,6 @@ export default function Dashboard() {
     setError('');
     setGeneratedSql('');
     setExplanation('');
-    setIsValid(true);
     setIsLoading(true);
 
     try {
@@ -65,7 +63,6 @@ export default function Dashboard() {
       const res = await API.post('/query', payload);
       setGeneratedSql(res.data.sql);
       setExplanation(res.data.explanation);
-      setIsValid(res.data.isValid);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to generate SQL.");
     } finally {
@@ -261,28 +258,28 @@ export default function Dashboard() {
                 )}
               </button>
             )}
-            {explanation && (
-              <div className="mt-4 p-4 bg-white rounded-xl border border-gray-200 shadow-sm">
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-sm font-semibold text-gray-700">AI Explanation</h4>
-                  {isValid ? (
-                    <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200">✓ Valid Syntax</span>
-                  ) : (
-                      <span className="text-xs font-medium text-rose-600 bg-rose-50 px-2 py-1 rounded-full border border-rose-200">⚠ Check Syntax</span>
-                    )
-                  }
-                </div>
-                <p className="text-sm text-gray-600">{explanation}</p>
-              </div>
-            )}
         </div>
 
           {/* Editor Body */}
           <div className="flex-grow overflow-auto p-6">
             {generatedSql ? (
-              <pre className="overflow-x-auto font-mono text-sm leading-relaxed text-emerald-400">
-                <code>{generatedSql}</code>
-              </pre>
+              <div className="flex flex-col gap-6"> {/* Parent wrapper for both SQL and Explanation */}
+                
+                {/* 1. The Generated SQL */}
+                <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-emerald-400">
+                  <code>{generatedSql}</code>
+                </pre>
+
+                {/* 2. The AI Explanation */}
+                {explanation && (
+                  <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-4 shadow-sm">
+                    <div className="mb-2 flex items-center justify-between">
+                      <h4 className="text-sm font-semibold text-slate-300">AI Explanation</h4>
+                    </div>
+                    <p className="text-sm text-slate-400 leading-relaxed">{explanation}</p>
+                  </div>
+                )}
+          </div>
             ) : (
               <div className="flex h-full flex-col items-center justify-center text-slate-500">
                 <svg className="mb-4 h-12 w-12 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -291,7 +288,7 @@ export default function Dashboard() {
                 <p className="text-sm font-medium">Your SQL output will appear here</p>
               </div>
             )}
-          </div>
+        </div>
         </div>
       </div>
     </div>
