@@ -16,8 +16,12 @@ export default function Dashboard() {
   const [newSchemaText, setNewSchemaText] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
-
   const [isCopied, setIsCopied] = useState(false);
+
+  //STATE FOR SHOWING THE EXPLANATION AND VALIDATION
+  const [explanation, setExplanation] = useState("");
+  const [isValid, setIsValid] = useState(true);
+
   
   const navigate = useNavigate();
 
@@ -41,6 +45,8 @@ export default function Dashboard() {
     e.preventDefault();
     setError('');
     setGeneratedSql('');
+    setExplanation('');
+    setIsValid(true);
     setIsLoading(true);
 
     try {
@@ -58,6 +64,8 @@ export default function Dashboard() {
 
       const res = await API.post('/query', payload);
       setGeneratedSql(res.data.sql);
+      setExplanation(res.data.explanation);
+      setIsValid(res.data.isValid);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to generate SQL.");
     } finally {
@@ -252,6 +260,20 @@ export default function Dashboard() {
                   </>
                 )}
               </button>
+            )}
+            {explanation && (
+              <div className="mt-4 p-4 bg-white rounded-xl border border-gray-200 shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-sm font-semibold text-gray-700">AI Explanation</h4>
+                  {isValid ? (
+                    <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200">✓ Valid Syntax</span>
+                  ) : (
+                      <span className="text-xs font-medium text-rose-600 bg-rose-50 px-2 py-1 rounded-full border border-rose-200">⚠ Check Syntax</span>
+                    )
+                  }
+                </div>
+                <p className="text-sm text-gray-600">{explanation}</p>
+              </div>
             )}
         </div>
 

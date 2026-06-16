@@ -2,6 +2,9 @@ import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 import pool from '../db/pool.js'; 
 import authenticateToken from '../middleware/auth.js'; 
+import { Parser } from 'node-sql-parser';
+
+const sqlParser = new Parser();
 
 const router = express.Router();
 
@@ -36,7 +39,12 @@ router.post('/', authenticateToken, async (req, res) => {
       ${user_text}
 
       Task: Write the PostgreSQL query to answer the user's question.
-      Return EXACTLY the raw SQL query. Do not include markdown formatting, backticks, or any conversational text.
+      Return EXACTLY a raw JSON object. Do not include markdown formatting, backticks, or any conversational text.
+       Format exactly like this:
+      {
+        "sql": "SELECT ...",
+        "explanation": "A short 1-2 sentence explanation of the logic used."
+      }
     `;
 
     const result = await ai.models.generateContent({
@@ -44,13 +52,30 @@ router.post('/', authenticateToken, async (req, res) => {
       contents: prompt
     });
 
-    let generatedSql = result.text.trim();
-
+    let rawResponse = result.text.trim();
+    
     // Clean up markdown formatting if Gemini accidentally includes it
-    if (generatedSql.startsWith('```sql')) {
-      generatedSql = generatedSql.replace(/^```sql\n/, '').replace(/\n```$/, '');
-    } else if (generatedSql.startsWith('```')) {
-      generatedSql = generatedSql.replace(/^```\n/, '').replace(/\n```$/, '');
+    rawResponse = rawResponse.replace(/^```json\n/, '').replace(/\n```$/, '').replace(/^```\n/, '');
+
+    let parsedData;
+    try {
+      parsedData = JSON.parse(rawResponse);
+    } catch (e) {
+      // Fallback in case the AI fails the JSON structure
+      parsedData = { sql: rawResponse, explanation: "Explanation unavailable." };
+    }
+
+    const generatedSql = parsedData.sql.trim();
+    const explanation = parsedData.explanation;
+
+    // Validate the SQL structure 
+    let isSyntaxValid = true;
+    let syntaxError = null;
+    try{
+      sqlParser.astify(generatedSql);
+    }catch(err){
+      isSyntaxValid = false;
+      syntaxError = "Parser Warning: Potential syntax error detected.";
     }
 
     const currentUserId = req.user.id || req.user.userId;
@@ -68,7 +93,10 @@ router.post('/', authenticateToken, async (req, res) => {
 
     res.json({ 
       history: newHistory.rows[0], 
-      sql: generatedSql
+      sql: generatedSql,
+      explanation: explanation,
+      isValid: isSyntaxValid,
+      validationError: syntaxError
     });
 
   } catch (error) {
