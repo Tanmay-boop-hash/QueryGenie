@@ -1,8 +1,8 @@
 import express from 'express';
-import { GoogleGenAI } from '@google/genai';
 import pool from '../db/pool.js'; 
 import authenticateToken from '../middleware/auth.js'; 
 import { validateSQL } from '../utils/sqlValidator.js';
+import { generateSQL } from '../utils/llm.js';
 
 const router = express.Router();
 const MAX_RETRIES = 2;
@@ -27,13 +27,13 @@ router.post('/', authenticateToken, async (req, res) => {
       }
     }
 
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
     let generatedSql = '';
     let explanation = '';
     let validation = null;
     let attempts = 0;
     let feedbackErrors = [];
+    let provider = null;
+    let model = null;
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       attempts = attempt + 1;
@@ -58,31 +58,18 @@ router.post('/', authenticateToken, async (req, res) => {
       ${correctionBlock}
       Task: Write a single read-only PostgreSQL SELECT query to answer the user's question.
       Never generate DROP, DELETE, UPDATE, INSERT, ALTER, TRUNCATE, or multiple statements.
-      Return EXACTLY a raw JSON object. Do not include markdown formatting, backticks, or any conversational text.
-      Format exactly like this:
+      Return a JSON object with exactly these keys:
       {
         "sql": "SELECT ...",
         "explanation": "A short 1-2 sentence explanation of the logic used."
       }
     `;
 
-      const result = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt
-      });
-
-      let rawResponse = result.text.trim();
-      rawResponse = rawResponse.replace(/^```json\n/, '').replace(/\n```$/, '').replace(/^```\n/, '');
-
-      let parsedData;
-      try {
-        parsedData = JSON.parse(rawResponse);
-      } catch {
-        parsedData = { sql: rawResponse, explanation: "Explanation unavailable." };
-      }
-
-      generatedSql = (parsedData.sql || '').trim();
-      explanation = parsedData.explanation || '';
+      const llmResult = await generateSQL(prompt);
+      generatedSql = llmResult.sql;
+      explanation = llmResult.explanation;
+      provider = llmResult.provider;
+      model = llmResult.model;
 
       validation = validateSQL(generatedSql, finalSchemaContext);
 
@@ -90,7 +77,6 @@ router.post('/', authenticateToken, async (req, res) => {
         break;
       }
 
-      // Do not retry if the user explicitly asked for a destructive statement and model returned one
       feedbackErrors = validation.errors;
     }
 
@@ -113,6 +99,8 @@ router.post('/', authenticateToken, async (req, res) => {
       history: newHistory.rows[0], 
       sql: generatedSql,
       explanation: explanation,
+      provider,
+      model,
       validation: {
         ...validation,
         attempts,
