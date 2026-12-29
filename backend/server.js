@@ -33,6 +33,10 @@ app.get('/', (req, res) => {
     res.json({message: 'QueryGenie Backend is running!'});
 })
 
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', uptime: process.uptime(), timestamp: new Date().toISOString() });
+})
+
 app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 })

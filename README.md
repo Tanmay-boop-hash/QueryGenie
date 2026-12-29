@@ -1,137 +1,122 @@
 # QueryGenie
 
-> **Transform Natural Language into Production-Ready SQL.**
-> QueryGenie is a full-stack, AI-powered database assistant that allows developers and data analysts to generate complex PostgreSQL queries using plain English. By providing custom database schemas as context, it delivers highly accurate, schema-aware SQL instantly.
+**Schema-grounded, AST-validated Natural Language → PostgreSQL generator.**
 
-[🌐 Live Link (Deployed) ](https://query-genie-nine.vercel.app/)
+QueryGenie translates plain-English questions into read-only PostgreSQL queries, deterministically validates every generated query via AST parsing against the user's DDL schema, and runs a bounded self-correction retry loop before returning results.
+
+[Live Demo](https://query-genie-nine.vercel.app/)
 
 <p align="center">
-  <img src="./frontend/public/Login_page.png" alt="QueryGenie Login Page" width="45%">
-  <img src="./frontend/public/Dashboard.png" alt="QueryGenie Dashboard" width="45%">
+  <img src="./frontend/public/demo.png" alt="QueryGenie SQL Workspace" width="90%">
 </p>
 
 ---
 
-## Key Features
-* **AI-Powered Query Generation:** Utilizes Google's Gemini 3.5 Flash model to translate natural language into optimized SQL.
-* **Schema Awareness:** Upload or paste your custom database schema context so the AI understands your specific table structures and relationships.
-* **Secure Authentication:** Complete user registration and login system protected by JSON Web Tokens (JWT).
-* **Query History:** Automatically logs all successfully generated queries to a serverless PostgreSQL database for easy retrieval and auditing.
-* **Modern UI/UX:** Built with React and Tailwind CSS, featuring a sleek, responsive, code-editor-style interface with one-click clipboard copying.
+## Why This Isn't Just an LLM Wrapper
+
+Most NL→SQL demos concatenate a prompt and return raw model output. QueryGenie adds a deterministic verification layer around the LLM:
+
+1. **AST Syntax Validation (`node-sql-parser`)** — Parses generated SQL in PostgreSQL dialect before returning it.
+2. **Read-Only Safety Gate** — Blocks multi-statement injections (`; DROP TABLE ...`) and non-`SELECT` statements (`DROP`, `DELETE`, `UPDATE`, `INSERT`, `ALTER`, `TRUNCATE`).
+3. **Schema Grounding Check** — Parses `CREATE TABLE` DDL (`parseSchemaDDL`) and verifies every referenced table and column exists in the selected schema.
+4. **Bounded Self-Correction Loop** — Feeds exact validator errors back to the LLM for up to 2 retries when syntax or grounding checks fail.
+5. **Dual-Provider LLM Adapter** — Uses **Groq** (`openai/gpt-oss-120b`) with structured JSON mode by default and automatically falls back to **Gemini** (`gemini-2.5-flash`) on rate limits or transient errors.
 
 ---
 
-## Architecture Overview
+## Evaluation Results
 
-QueryGenie utilizes a decoupled, modern full-stack architecture optimized for speed, security, and scalability.
+Measured across **25 scenarios** (20 normal + 5 adversarial) over 2 PostgreSQL schemas (`ecommerce`, `saas`) using a cached eval harness (`npm run eval`):
+
+| Metric | Result |
+|---|---|
+| Total scenarios | **25** (20 normal, 5 adversarial) |
+| First-pass AST + schema-grounded valid | **75.0%** (15/20) |
+| Final AST + schema-grounded valid (after retry) | **95.0%** (19/20) |
+| Schema grounding (first pass → final) | **75.0% → 95.0%** |
+| Recovered by bounded self-correction loop | **4 queries (+20.0%)** |
+| Adversarial / destructive queries blocked | **100.0%** (5/5) |
+
+---
+
+## Architecture
 
 ```text
-┌─────────────────────────────────────────────────────────┐
-│                   User Browser (Client)                 │
-│  [ Login / Register ] [ Schema Input ] [ Natural Lang ] │
-└───────────────────────────┬─────────────────────────────┘
-                            │
-                            ▼ REST API (JSON / JWT)
-┌─────────────────────────────────────────────────────────┐
-│                   Frontend (Vercel)                     │
-│                  React.js + Vite + Tailwind             │
-│   Manages UI state, route protection, and API requests  │
-└───────────────────────────┬─────────────────────────────┘
-                            │
-                            ▼ HTTPS
-┌─────────────────────────────────────────────────────────┐
-│                   Backend API (Render)                  │
-│                   Node.js + Express.js                  │
-│   Handles Auth Middleware, API Routing, and CORS        │
-└──────────────┬────────────────────────────┬─────────────┘
-               │                            │
-               ▼                            ▼
-┌────────────────────────────┐ ┌──────────────────────────┐
-│        AI Inference        │ │    Serverless Database   │
-│ Google Gemini (2.5 Flash)  │ │   Neon.tech (PostgreSQL) │
-│ Generates structured SQL   │ │ Stores Users & History   │
-└────────────────────────────┘ └──────────────────────────┘
+React 19 + Vite (Vercel)
+  │  Bearer JWT (Axios interceptor)
+  ▼
+Express 5 REST API (Render)
+  ├── /api/auth      — bcrypt + 7-day JWT auth
+  ├── /api/schemas   — Save & load PostgreSQL DDL schemas
+  ├── /api/query     — NL→SQL generation, AST validation, retry loop, history
+  └── /health        — Lightweight uptime check
+        │
+        ├── utils/llm.js          — Groq JSON mode → Gemini fallback
+        ├── utils/sqlValidator.js — node-sql-parser AST safety & DDL grounding
+        └── db/pool.js            — Neon PostgreSQL (users, saved_schemas, query_history)
 ```
 
 ---
 
 ## Tech Stack
 
-### Frontend:
-*	React.js (Vite)
-*	Tailwind CSS
-*	React Router DOM (SPA Routing)
-*	Hosted on Vercel
-### Backend:
-*	Node.js & Express.js
-*	JSON Web Tokens (JWT) & bcrypt (Authentication)
-*	Google @google/genai SDK
-*	Hosted on Render
-### Database:
-*	PostgreSQL (Serverless via Neon.tech)
-*	pg Node module (Connection Pooling & SSL)
+- **Frontend:** React 19, Vite, Tailwind CSS v4, React Router, Axios
+- **Backend:** Node.js, Express 5, `node-sql-parser`, JWT, bcryptjs
+- **AI / Eval:** Groq API (`openai/gpt-oss-120b`), Google Gemini (`gemini-2.5-flash`), SHA-256 cached eval harness
+- **Database:** PostgreSQL (Neon serverless in production)
+- **Deployment:** Vercel (frontend), Render (backend)
 
 ---
 
-## Local Setup & Installation
+## Local Setup
 
-1. Clone the Repository
+### 1. Backend
 ```bash
-git clone https://www.google.com/search?q=https://github.com/YOUR_USERNAME/QueryGenie.git
-cd QueryGenie
-```
-2. Install Dependencies
-You will need two terminal windows to run the frontend and backend simultaneously.
-```bash
-Terminal 1: Backend
 cd backend
 npm install
-Terminal 2: Frontend
+# Create backend/.env with:
+#   DATABASE_URL (or DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME)
+#   JWT_SECRET
+#   GROQ_API_KEY
+#   GEMINI_API_KEY (optional fallback)
+npm run init-db
+node server.js
+```
+
+### 2. Frontend
+```bash
 cd frontend
 npm install
-```
-3. Environment Variables
-Create a .env file in the backend directory and add the following keys.
-```env
-backend/.env
-Server Config
-PORT=5001
-Database (Neon Serverless Postgres)
-DATABASE_URL=postgresql://your_db_owner:your_password@your_neon_host.aws.neon.tech/your_db_name?sslmode=require
-Authentication
-JWT_SECRET=your_super_secret_jwt_string
-AI Provider
-GEMINI_API_KEY=your_google_gemini_api_key
-```
-Create a .env file in the frontend directory:
-```env
-frontend/.env
-VITE_API_URL=http://localhost:5000/api
-```
-4. Run the Application
-```bash
-In the backend terminal
-npm start
-In the frontend terminal
+# Optional: VITE_API_URL=http://localhost:5001/api
 npm run dev
 ```
-The application will be running at http://localhost:5173.
 
---- 
+### 3. Tests & Eval
+```bash
+cd backend
+npm test      # 10 unit tests for AST validator & DDL parser (node:test)
+npm run eval  # 25-scenario cached NL→SQL benchmark
+```
 
-## Developer Journey & Engineering Challenges Encountered
-Building this as my first full-stack production grade project involved solving several real-world infrastructure and deployment bottlenecks:
+---
 
-* **Serverless Database Migration**: Transitioned from a local Postgres instance to a Neon.tech serverless architecture, implementing conditional SSL routing in Node.js to ensure secure cloud connections without breaking the local development environment.
+## API Reference
 
-* **Strict CORS & API Security**: Navigated cross-origin resource sharing (CORS) constraints between Vercel and Render by configuring strict origin matching and resolving trailing-slash network rejections.
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/health` | No | Server uptime and health status |
+| `POST` | `/api/auth/register` | No | Register user and issue JWT |
+| `POST` | `/api/auth/login` | No | Authenticate user and issue JWT |
+| `GET` | `/api/schemas` | JWT | List user's saved DDL schemas |
+| `POST` | `/api/schemas` | JWT | Save a named DDL schema |
+| `POST` | `/api/query` | JWT | Generate, AST-validate, and log SQL query |
+| `GET` | `/api/query/history` | JWT | Fetch user's past generated queries |
 
-* **Client-Side Routing in Production**: Solved Vercel's SPA (Single Page Application) 404 refresh errors by writing custom vercel.json rewrite rules to hand routing control back to React.
+---
 
-* **AI Output Optimization**: Upgraded to the modern @google/genai SDK and resolved token-generation latency by enforcing strict output schemas and optimizing the LLM prompt instructions.
+## Key Features in the UI
 
-* **Hybrid Schema Resolution**: Engineered a dynamic prompt-building system that intelligently toggles between raw text inputs and database-stored schemas, preventing LLM hallucinations and ensuring precise, highly accurate SQL generation. 
-
-* **Explainable AI:** Demystifies the "black box" of LLM generation by outputting structured JSON that includes both the raw PostgreSQL code and a human-readable, plain-English breakdown of the logic (e.g., explaining why a specific JOIN or aggregation was used).
-
-<!-- end list -->
+- **One-Click Demo Schemas:** Load prebuilt `E-Commerce` or `SaaS Billing` DDL schemas and sample prompts directly in the workspace.
+- **Formatted & Highlighted SQL Editor:** Multi-line SQL formatting, token syntax highlighting, line-number gutter, and copy button.
+- **Explainable AST Validation Panel:** Shows `Syntax valid`, `Read-only safe`, `Schema grounded`, tables referenced, retry count, and latency on every query.
+- **Protected Routes:** Redirects unauthenticated users from `/dashboard` and `/history` to `/login`.
