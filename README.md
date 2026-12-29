@@ -120,3 +120,9 @@ npm run eval  # 25-scenario cached NL→SQL benchmark
 - **Formatted & Highlighted SQL Editor:** Multi-line SQL formatting, token syntax highlighting, line-number gutter, and copy button.
 - **Explainable AST Validation Panel:** Shows `Syntax valid`, `Read-only safe`, `Schema grounded`, tables referenced, retry count, and latency on every query.
 - **Protected Routes:** Redirects unauthenticated users from `/dashboard` and `/history` to `/login`.
+
+---
+
+## Notable Edge Case Caught in Production
+
+While testing the deployed app with an aggregation query (`COALESCE(SUM(o.total_amount), 0) AS total_spent ... ORDER BY total_spent ASC`), the AST validator initially raised a false-positive `Schema mismatch` error on `total_spent` and triggered unnecessary retries because `node-sql-parser`'s `columnList()` reports `ORDER BY` aliases as unqualified columns. Fixed by extracting `SELECT`-clause aliases from `ast.columns` and excluding them from the DDL column-grounding check (covered by unit tests in `backend/tests/sqlValidator.test.js`).

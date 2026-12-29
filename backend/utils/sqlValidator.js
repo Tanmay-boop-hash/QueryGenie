@@ -184,6 +184,17 @@ export function validateSQL(sql, schemaText = '') {
     }
   }
 
+  // Collect SELECT-clause column aliases (e.g. "AS total_spent") so ORDER BY / HAVING
+  // references to them are not flagged as unknown schema columns.
+  const selectAliases = new Set();
+  if (Array.isArray(singleAst?.columns)) {
+    for (const colExpr of singleAst.columns) {
+      if (typeof colExpr?.as === 'string' && colExpr.as.trim()) {
+        selectAliases.add(colExpr.as.trim().toLowerCase());
+      }
+    }
+  }
+
   // 4. Schema Grounding Check (only if DDL schema parses to at least 1 table)
   const schema = parseSchemaDDL(schemaText);
   let grounded = true;
@@ -221,7 +232,7 @@ export function validateSQL(sql, schemaText = '') {
     // Check unqualified columns when we have valid referenced tables
     if (validTables.length > 0) {
       for (const col of unqualifiedCols) {
-        if (!availableCols.has(col)) {
+        if (!availableCols.has(col) && !selectAliases.has(col)) {
           grounded = false;
           errors.push(
             `Unknown column '${col}' in referenced table(s) [${validTables.join(', ')}].`

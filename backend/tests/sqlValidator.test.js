@@ -98,4 +98,19 @@ describe('validateSQL', () => {
     assert.equal(res.valid, true);
     assert.equal(res.safe, true);
   });
+
+  it('allows SELECT column aliases used in ORDER BY without false positive', () => {
+    const res = validateSQL(
+      `SELECT u.id, u.name, COALESCE(SUM(o.amount), 0) AS total_spent
+       FROM users u
+       LEFT JOIN orders o ON o.user_id = u.id AND o.status = 'completed'
+       GROUP BY u.id, u.name
+       ORDER BY total_spent ASC
+       LIMIT 5;`,
+      SAMPLE_SCHEMA
+    );
+    assert.equal(res.valid, true);
+    assert.equal(res.grounded, true);
+    assert.equal(res.errors.length, 0);
+  });
 });
