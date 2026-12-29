@@ -1,294 +1,553 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, Fragment } from 'react';
 import API from '../api';
 
+const DEMO_SCHEMAS = {
+  ecommerce: {
+    label: 'E-Commerce',
+    sampleQuestion: 'Find the top 5 customers by total spending on completed orders.',
+    ddl: `CREATE TABLE customers (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  country VARCHAR(100),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE orders (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER REFERENCES customers(id),
+  status VARCHAR(50),
+  total_amount DECIMAL(10, 2) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE products (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  category VARCHAR(100),
+  price DECIMAL(10, 2) NOT NULL,
+  stock_qty INTEGER NOT NULL
+);`,
+  },
+  saas: {
+    label: 'SaaS Billing',
+    sampleQuestion: 'Calculate total MRR in cents for each workspace plan with active subscriptions.',
+    ddl: `CREATE TABLE workspaces (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  plan VARCHAR(50) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE users (
+  id SERIAL PRIMARY KEY,
+  workspace_id INTEGER REFERENCES workspaces(id),
+  email VARCHAR(255) UNIQUE NOT NULL,
+  role VARCHAR(50) NOT NULL,
+  last_login_at TIMESTAMP
+);
+
+CREATE TABLE subscriptions (
+  id SERIAL PRIMARY KEY,
+  workspace_id INTEGER REFERENCES workspaces(id),
+  status VARCHAR(50) NOT NULL,
+  mrr_cents INTEGER NOT NULL,
+  started_at TIMESTAMP NOT NULL
+);`,
+  },
+};
+
+const SQL_KEYWORDS = new Set([
+  'SELECT', 'FROM', 'WHERE', 'JOIN', 'LEFT', 'RIGHT', 'INNER', 'OUTER', 'FULL', 'CROSS',
+  'ON', 'AS', 'AND', 'OR', 'NOT', 'IN', 'IS', 'NULL', 'DISTINCT', 'GROUP', 'BY', 'HAVING',
+  'ORDER', 'ASC', 'DESC', 'LIMIT', 'OFFSET', 'WITH', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END',
+  'BETWEEN', 'LIKE', 'ILIKE', 'EXISTS', 'UNION', 'ALL', 'CAST', 'TRUE', 'FALSE',
+]);
+
+const SQL_FUNCTIONS = new Set([
+  'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'COALESCE', 'NULLIF', 'LOWER', 'UPPER',
+  'DATE_TRUNC', 'EXTRACT', 'NOW', 'ROUND', 'LENGTH', 'CONCAT', 'ROW_NUMBER', 'RANK',
+]);
+
+function formatSQL(sql) {
+  if (!sql) return '';
+  // If already multi-line, keep as-is with trimmed edges
+  if (sql.includes('\n')) return sql.trim();
+
+  let formatted = sql.trim().replace(/\s+/g, ' ');
+  const breaks = [
+    'LEFT OUTER JOIN',
+    'RIGHT OUTER JOIN',
+    'FULL OUTER JOIN',
+    'LEFT JOIN',
+    'RIGHT JOIN',
+    'INNER JOIN',
+    'CROSS JOIN',
+    'GROUP BY',
+    'ORDER BY',
+    'FROM',
+    'JOIN',
+    'WHERE',
+    'HAVING',
+    'LIMIT',
+    'OFFSET',
+    'UNION',
+  ];
+
+  for (const kw of breaks) {
+    const regex = new RegExp(`\\s+(${kw})\\b`, 'gi');
+    formatted = formatted.replace(regex, `\n$1`);
+  }
+
+  formatted = formatted.replace(/\s+(AND|OR)\s+/gi, '\n  $1 ');
+  return formatted;
+}
+
+function renderHighlightedLine(line, lineKey) {
+  // Split preserving single-quoted strings, words, and punctuation/spaces
+  const tokens = line.split(/('[^']*'|\b[A-Za-z_][A-Za-z0-9_]*\b)/g);
+
+  return tokens.map((tok, i) => {
+    if (!tok) return null;
+
+    if (tok.startsWith("'") && tok.endsWith("'")) {
+      return (
+        <span key={`${lineKey}-${i}`} className="text-[#FBBF24]">
+          {tok}
+        </span>
+      );
+    }
+
+    const upper = tok.toUpperCase();
+    const nextToken = tokens[i + 1] || '';
+
+    if (SQL_FUNCTIONS.has(upper) && /^\s*\(/.test(nextToken)) {
+      return (
+        <span key={`${lineKey}-${i}`} className="text-[#38BDF8]">
+          {tok}
+        </span>
+      );
+    }
+
+    if (SQL_KEYWORDS.has(upper)) {
+      return (
+        <span key={`${lineKey}-${i}`} className="font-medium text-[#34D399]">
+          {tok}
+        </span>
+      );
+    }
+
+    return (
+      <Fragment key={`${lineKey}-${i}`}>
+        <span className="text-[#F1F5F9]">{tok}</span>
+      </Fragment>
+    );
+  });
+}
+
+function Badge({ ok, label }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
+        ok
+          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+          : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+      {label}
+    </span>
+  );
+}
+
 export default function Dashboard() {
-  const [schemas, setSchemas] = useState([]);
-  const [selectedSchemaId, setSelectedSchemaId] = useState('');
-  const [rawSchema, setRawSchema] = useState('');
   const [userText, setUserText] = useState('');
-  const [generatedSql, setGeneratedSql] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [schemaContext, setSchemaContext] = useState('');
+  const [savedSchemas, setSavedSchemas] = useState([]);
+  const [selectedSchemaId, setSelectedSchemaId] = useState('');
 
-  // STATE FOR SAVING SCHEMAS
   const [newSchemaName, setNewSchemaName] = useState('');
-  const [newSchemaText, setNewSchemaText] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState('');
-  const [isCopied, setIsCopied] = useState(false);
+  const [showSaveForm, setShowSaveForm] = useState(false);
 
-  //STATE FOR SHOWING THE EXPLANATION
-  const [explanation, setExplanation] = useState("");
+  const [generatedSql, setGeneratedSql] = useState('');
+  const [explanation, setExplanation] = useState('');
+  const [validation, setValidation] = useState(null);
+  const [providerInfo, setProviderInfo] = useState(null);
 
-  
-  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
 
-  // 1. Fetch saved schemas on load
-  useEffect(() => {
-    const fetchSchemas = async () => {
-      try {
-        const res = await API.get('/schemas');
-        setSchemas(res.data.schemas);
-      } catch (err) {
-        if (err.response?.status === 401 || err.response?.status === 403) {
-          navigate('/login');
-        }
-      }
-    };
-    fetchSchemas();
-  }, [navigate]);
-
-  // 2. Handle SQL generation based on user input
-  const handleGenerate = async (e) => {
-    e.preventDefault();
-    setError('');
-    setGeneratedSql('');
-    setExplanation('');
-    setIsLoading(true);
-
+  const fetchSchemas = async () => {
     try {
-      const payload = { user_text: userText };
-
-      if (selectedSchemaId) {
-        payload.schema_id = selectedSchemaId;
-      } else if (rawSchema) {
-        payload.schema_context = rawSchema;
-      } else {
-        setError("Please either select a saved schema or provide raw schema text.");
-        setIsLoading(false);
-        return;
-      }
-
-      const res = await API.post('/query', payload);
-      setGeneratedSql(res.data.sql);
-      setExplanation(res.data.explanation);
-    } catch (err) {
-      setError(err.response?.data?.error || "Failed to generate SQL.");
-    } finally {
-      setIsLoading(false);
+      const res = await API.get('/schemas');
+      setSavedSchemas(res.data.schemas || []);
+    } catch {
+      // Silently ignore if no schemas yet
     }
   };
 
-  // 3. Handle saving new schemas to the database
+  useEffect(() => {
+    let cancelled = false;
+    API.get('/schemas')
+      .then((res) => {
+        if (!cancelled) setSavedSchemas(res.data.schemas || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLoadDemo = (key) => {
+    const demo = DEMO_SCHEMAS[key];
+    setSelectedSchemaId('');
+    setSchemaContext(demo.ddl);
+    setUserText(demo.sampleQuestion);
+    setError('');
+  };
+
+  const handleSelectSavedSchema = (id) => {
+    setSelectedSchemaId(id);
+    if (!id) return;
+    const found = savedSchemas.find((s) => String(s.id) === String(id));
+    if (found) {
+      setSchemaContext(found.schema_text);
+    }
+  };
+
   const handleSaveSchema = async (e) => {
     e.preventDefault();
-    setSaveMessage('');
-    setIsSaving(true);
-
+    if (!newSchemaName.trim() || !schemaContext.trim()) return;
     try {
       const res = await API.post('/schemas', {
-        name: newSchemaName,
-        schema_text: newSchemaText
+        name: newSchemaName.trim(),
+        schema_text: schemaContext,
       });
-      
-      // Add the new schema to the top of the dropdown list
-      setSchemas([res.data.schema, ...schemas]);
-      
-      // Automatically select the newly saved schema
-      setSelectedSchemaId(res.data.schema.id);
-      
-      // Clear the form fields
+      await fetchSchemas();
+      setSelectedSchemaId(String(res.data.schema.id));
       setNewSchemaName('');
-      setNewSchemaText('');
-      setRawSchema('');
-      
-      setSaveMessage("Schema saved successfully!");
-      setTimeout(() => setSaveMessage(''), 3000); // Hide message after 3 seconds
+      setShowSaveForm(false);
     } catch (err) {
-      setSaveMessage(err.response?.data?.error || "Failed to save schema.");
-    } finally {
-      setIsSaving(false);
+      setError(err.response?.data?.error || 'Failed to save schema');
     }
   };
 
-    // Copy to Clipboard 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(generatedSql);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000); // Reset after 2 seconds
+  const handleGenerate = async (e) => {
+    if (e) e.preventDefault();
+    if (!userText.trim()) return;
+
+    setLoading(true);
+    setError('');
+    setCopied(false);
+
+    try {
+      const res = await API.post('/query', {
+        user_text: userText,
+        schema_id: selectedSchemaId || undefined,
+        schema_context: schemaContext,
+      });
+      setGeneratedSql(res.data.sql || '');
+      setExplanation(res.data.explanation || '');
+      setValidation(res.data.validation || null);
+      setProviderInfo({
+        provider: res.data.provider,
+        model: res.data.model,
+      });
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to generate SQL');
+    } finally {
+      setLoading(false);
+    }
   };
 
+  const handleCopy = () => {
+    navigator.clipboard.writeText(formatSQL(generatedSql));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleKeyDown = (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      handleGenerate();
+    }
+  };
+
+  const formattedLines = formatSQL(generatedSql).split('\n');
+
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="mx-auto w-[92%] max-w-[1440px] px-2 py-7 sm:px-4">
+      {/* Header Row */}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[24px] font-bold tracking-tight text-[#E2E8F0]">
+            SQL Workspace
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Every query is AST-parsed, read-only checked, and grounded against your schema.
+          </p>
+        </div>
 
-      {error && <div className="mb-4 rounded bg-red-100 p-3 text-red-700">{error}</div>}
+        {/* Try Demo Schema Buttons */}
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-slate-500">Try demo:</span>
+          {Object.entries(DEMO_SCHEMAS).map(([key, demo]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => handleLoadDemo(key)}
+              className="rounded-lg border border-[#242F42] bg-[#151C28] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+            >
+              {demo.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        { /* LEFT COLUMN */ }
-        <div className="flex flex-col gap-6 lg:col-span-5">
-          
-          {/* Main Query Form Card */}
-          <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-            <div>
-              <label className=" font-heading mb-3 block text-base font-extrabold tracking-wide text-slate-800">
-                1. Select or Paste Schema
+      {/* Main Split-Pane Workspace */}
+      <div className="grid min-h-[calc(100vh-140px)] grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left Pane: Schema + Prompt */}
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          {/* Schema Card */}
+          <div className="flex flex-1 flex-col rounded-[12px] border border-[#242F42] bg-[#151C28] p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-sm font-medium text-[#E2E8F0]">
+                Database Schema (DDL)
               </label>
-              
-              {schemas.length > 0 ? (
-                              <select 
-                className="mb-4 w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-base font-medium text-slate-700 shadow-sm transition-all focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:20px_20px] bg-[position:right_1rem_center] bg-no-repeat pr-10"
-                value={selectedSchemaId}
-                onChange={(e) => {
-                  setSelectedSchemaId(e.target.value);
-                  setRawSchema(''); 
-                }}
-              >
-                  <option value="">Choose a saved database</option>
-                  {schemas.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              ) : (
-                <p className="mb-4 text-sm text-slate-500">No saved schemas yet.</p>
-              )}
-
-              <div className="relative flex items-center py-4">
-                <div className="flex-grow border-t border-slate-100"></div>
-                <span className="mx-4 flex-shrink-0 text-[10px] font-bold uppercase tracking-widest text-slate-300">or raw text</span>
-                <div className="flex-grow border-t border-slate-100"></div>
+              <div className="flex items-center gap-2">
+                {savedSchemas.length > 0 && (
+                  <select
+                    value={selectedSchemaId}
+                    onChange={(e) => handleSelectSavedSchema(e.target.value)}
+                    className="rounded-md border border-[#1E293B] bg-[#0D121B] px-2.5 py-1.5 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="">Custom schema</option>
+                    {savedSchemas.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowSaveForm(!showSaveForm)}
+                  className="rounded-md border border-[#242F42] bg-[#0D121B] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+                >
+                  {showSaveForm ? 'Cancel' : 'Save'}
+                </button>
               </div>
-
-              <textarea
-                className="mt-4 min-h-[100px] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-700 transition-all placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                placeholder="Paste temporary table structures here..."
-                value={rawSchema}
-                onChange={(e) => {
-                  setRawSchema(e.target.value);
-                  setSelectedSchemaId(''); 
-                }}
-              />
             </div>
 
-            <div className="pt-2">
-              <label className="font-heading mb-3 block text-base font-extrabold tracking-wide text-slate-800">
-                2. What do you want to query?
-              </label>
-              <textarea
-                className="min-h-[100px] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-700 transition-all placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                required
-                placeholder="e.g., Find all users who signed up in the last 30 days..."
-                value={userText}
-                onChange={(e) => setUserText(e.target.value)}
-              />
-            </div>
+            {showSaveForm && (
+              <form onSubmit={handleSaveSchema} className="mb-3 flex gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Schema name (e.g. prod_orders)"
+                  value={newSchemaName}
+                  onChange={(e) => setNewSchemaName(e.target.value)}
+                  className="flex-1 rounded-lg border border-[#1E293B] bg-[#0D121B] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-white"
+                >
+                  Store
+                </button>
+              </form>
+            )}
 
-            <div className="pt-4">
-              <button
-                onClick={handleGenerate}
-                disabled={isLoading}
-                className="w-full rounded-xl bg-[#1B2A47] py-3.5 font-bold text-white shadow-md transition-all hover:-translate-y-0.5 hover:bg-slate-800 hover:shadow-lg disabled:opacity-50 disabled:hover:translate-y-0"
-              >
-                {isLoading ? 'Generating...' : 'Generate SQL'}
-              </button>
-            </div>
+            <textarea
+              placeholder="CREATE TABLE users (&#10;  id SERIAL PRIMARY KEY,&#10;  email VARCHAR(255) UNIQUE NOT NULL&#10;);"
+              value={schemaContext}
+              onChange={(e) => {
+                setSchemaContext(e.target.value);
+                if (selectedSchemaId) setSelectedSchemaId('');
+              }}
+              className="min-h-[260px] flex-1 w-full resize-y rounded-lg border border-[#1E293B] bg-[#0D121B] p-4 font-mono text-sm leading-[1.6] text-slate-200 placeholder:text-slate-600 transition-colors focus:border-emerald-500 focus:outline-none"
+            />
           </div>
 
-          {/* Save Schema Form Card */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-6">
-            <h3 className="font-heading mb-4 text-sm font-bold tracking-wide text-slate-700">
-              Save a New Schema
-            </h3>
-            <form onSubmit={handleSaveSchema} className="space-y-4">
-              <input
-                type="text"
-                required
-                placeholder="Schema Name (e.g., E-Commerce DB)"
-                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                value={newSchemaName}
-                onChange={(e) => setNewSchemaName(e.target.value)}
-              />
-              <textarea
-                required
-                rows="2"
-                placeholder="Paste the table structures here..."
-                className="w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                value={newSchemaText}
-                onChange={(e) => setNewSchemaText(e.target.value)}
-              />
+          {/* Prompt Card */}
+          <form
+            onSubmit={handleGenerate}
+            className="rounded-[12px] border border-[#242F42] bg-[#151C28] p-5"
+          >
+            <label className="mb-3 block text-sm font-medium text-[#E2E8F0]">
+              Natural Language Query
+            </label>
+            <textarea
+              rows={4}
+              required
+              placeholder="Ask a question in plain English..."
+              value={userText}
+              onChange={(e) => setUserText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              className="w-full resize-none rounded-lg border border-[#1E293B] bg-[#0D121B] p-4 text-sm leading-[1.6] text-slate-100 placeholder:text-slate-600 transition-colors focus:border-emerald-500 focus:outline-none"
+            />
+
+            {error && (
+              <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {error}
+              </div>
+            )}
+
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">⌘ / Ctrl + Enter to run</span>
               <button
                 type="submit"
-                disabled={isSaving}
-                className="w-full rounded-xl bg-slate-800 py-2.5 text-sm font-bold text-white transition-all hover:bg-slate-900 disabled:opacity-50"
+                disabled={loading || !userText.trim()}
+                className="h-10 rounded-lg bg-[#10B981] px-5 text-sm font-semibold text-[#042F2E] transition-all hover:bg-emerald-400 hover:shadow-[0_0_20px_rgba(16,185,129,0.28)] disabled:opacity-50 disabled:hover:shadow-none"
               >
-                {isSaving ? 'Saving...' : 'Save to Database'}
+                {loading ? 'Generating...' : 'Generate SQL'}
               </button>
-            </form>
-            {saveMessage && (
-              <p className={`mt-3 text-center text-sm font-medium ${saveMessage.includes('success') ? 'text-emerald-600' : 'text-rose-600'}`}>
-                {saveMessage}
-              </p>
-            )}
-          </div>
-        </div>
-
-    {/* RIGHT COLUMN: Output */}
-        <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#1e293b] shadow-xl lg:col-span-7">
-          
-          {/* Editor Header / Title Bar */}
-          <div className="flex items-center justify-between border-b border-slate-700/50 bg-[#0f172a] px-4 py-3">
-            <div className="flex items-center gap-2">
-              <div className="h-3 w-3 rounded-full bg-rose-500"></div>
-              <div className="h-3 w-3 rounded-full bg-amber-500"></div>
-              <div className="h-3 w-3 rounded-full bg-emerald-500"></div>
-              <span className="ml-3 text-xs font-medium tracking-wide text-slate-400">
-                generated_query.sql
-              </span>
             </div>
-            
-            {generatedSql && (
-              <button
-                onClick={handleCopy}
-                className="flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-all hover:bg-slate-700 hover:text-white"
-              >
-                {isCopied ? (
-                  <>
-                    <svg className="h-3.5 w-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                    </svg>
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                    </svg>
-                    Copy
-                  </>
-                )}
-              </button>
-            )}
+          </form>
         </div>
 
-          {/* Editor Body */}
-          <div className="flex-grow overflow-auto p-6">
-            {generatedSql ? (
-              <div className="flex flex-col gap-6"> {/* Parent wrapper for both SQL and Explanation */}
-                
-                {/* 1. The Generated SQL */}
-                <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-emerald-400">
-                  <code>{generatedSql}</code>
-                </pre>
-
-                {/* 2. The AI Explanation */}
-                {explanation && (
-                  <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-4 shadow-sm">
-                    <div className="mb-2 flex items-center justify-between">
-                      <h4 className="text-sm font-semibold text-slate-300">AI Explanation</h4>
-                    </div>
-                    <p className="text-sm text-slate-400 leading-relaxed">{explanation}</p>
-                  </div>
+        {/* Right Pane: SQL Output + Explainable Validation Panel */}
+        <div className="flex flex-col gap-5 lg:col-span-7">
+          <div className="flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-[12px] border border-[#242F42] bg-[#151C28]">
+            {/* Editor Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#242F42] px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-sm font-medium text-[#E2E8F0]">
+                  output.sql
+                </span>
+                {providerInfo?.provider && (
+                  <span className="rounded-md border border-[#242F42] bg-[#0D121B] px-2 py-0.5 font-mono text-[11px] text-slate-400">
+                    {providerInfo.provider} · {providerInfo.model}
+                  </span>
                 )}
-          </div>
-            ) : (
-              <div className="flex h-full flex-col items-center justify-center text-slate-500">
-                <svg className="mb-4 h-12 w-12 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-                <p className="text-sm font-medium">Your SQL output will appear here</p>
               </div>
-            )}
-        </div>
+
+              <div className="flex items-center gap-2.5">
+                {validation?.latencyMs != null && (
+                  <span className="font-mono text-xs text-slate-500">
+                    {validation.latencyMs}ms
+                  </span>
+                )}
+                {validation?.valid && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+                    ✓ AST Validated
+                  </span>
+                )}
+                {generatedSql && (
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="rounded-md border border-[#242F42] bg-[#0D121B] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
+                  >
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* SQL Body with Line-Number Gutter & Token Highlighting */}
+            <div className="flex-1 overflow-auto bg-[#0D121B] p-4">
+              {loading ? (
+                <div className="flex h-full min-h-[220px] items-center justify-center text-sm text-slate-500">
+                  Running LLM → AST validator loop...
+                </div>
+              ) : generatedSql ? (
+                <div className="flex font-mono text-sm leading-[1.6]">
+                  <div
+                    aria-hidden="true"
+                    className="select-none border-r border-[#1E293B] pr-4 text-right text-slate-600"
+                  >
+                    {formattedLines.map((_, idx) => (
+                      <div key={idx}>{idx + 1}</div>
+                    ))}
+                  </div>
+                  <pre className="flex-1 overflow-x-auto pl-4">
+                    <code>
+                      {formattedLines.map((line, idx) => (
+                        <div key={idx} className="min-h-[1.6em]">
+                          {renderHighlightedLine(line, `line-${idx}`)}
+                        </div>
+                      ))}
+                    </code>
+                  </pre>
+                </div>
+              ) : (
+                <div className="flex h-full min-h-[220px] flex-col items-center justify-center text-center">
+                  <p className="text-sm font-medium text-slate-400">No query generated yet</p>
+                  <p className="mt-1.5 text-xs text-slate-600">
+                    Click <span className="text-slate-300">Try demo: E-Commerce</span> above to load a schema and test instantly.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Explainable Validation Panel */}
+          {validation && (
+            <div className="rounded-[12px] border border-[#242F42] bg-[#151C28] p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-medium text-[#E2E8F0]">
+                  AST Validation Report
+                </h2>
+                {validation.retries > 0 && (
+                  <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-xs text-amber-300">
+                    Self-corrected ({validation.retries}× retry)
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Badge ok={validation.syntaxValid} label={validation.syntaxValid ? 'Syntax valid' : 'Syntax error'} />
+                <Badge ok={validation.safe} label={validation.safe ? 'Read-only safe' : 'Unsafe blocked'} />
+                <Badge ok={validation.grounded} label={validation.grounded ? 'Schema grounded' : 'Schema mismatch'} />
+              </div>
+
+              {validation.tablesUsed?.length > 0 && (
+                <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span>Tables referenced:</span>
+                  {validation.tablesUsed.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded border border-[#1E293B] bg-[#0D121B] px-2 py-0.5 font-mono text-xs text-slate-200"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {validation.errors?.length > 0 && (
+                <div className="mt-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5">
+                  <p className="mb-1.5 text-xs font-medium text-rose-300">Validator issues</p>
+                  <ul className="list-inside list-disc space-y-1 font-mono text-xs text-rose-200/90">
+                    {validation.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {validation.warnings?.length > 0 && (
+                <div className="mt-3.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5">
+                  <ul className="list-inside list-disc space-y-1 text-xs text-amber-200/90">
+                    {validation.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Explanation Card */}
+          {explanation && (
+            <div className="rounded-[12px] border border-[#242F42] bg-[#151C28] p-5">
+              <h2 className="mb-2 text-sm font-medium text-[#E2E8F0]">
+                Explanation
+              </h2>
+              <p className="text-sm leading-[1.6] text-slate-300">{explanation}</p>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import Navbar from './components/Navbar'; // <-- 1. Import it
+import Navbar from './components/Navbar';
+import ProtectedRoute from './components/ProtectedRoute';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import History from './pages/History';
@@ -7,21 +8,30 @@ import History from './pages/History';
 function App() {
   return (
     <Router>
-      {/* We change the background to a very soft SaaS-style gray */}
-      <div className="min-h-screen bg-[#eaeaf9] text-gray-900 font-sans selection:bg-purple-200">
-        
-        <Navbar /> {/* <-- 2. Add it here */}
-
-        {/* The main content area */}
-        <main className="pt-8 pb-16">
+      <div className="min-h-screen bg-[#0B0F19] text-slate-200 font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+        <Navbar />
+        <main>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/history" element={<History />} />
-            <Route path="*" element={<Navigate to="/login" />} />
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute>
+                  <Dashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/history"
+              element={
+                <ProtectedRoute>
+                  <History />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </main>
-
       </div>
     </Router>
   );

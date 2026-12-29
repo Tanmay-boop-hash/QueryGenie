@@ -1,92 +1,80 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
 import API from '../api';
 
 export default function History() {
   const [history, setHistory] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
-  const navigate = useNavigate();
+  const [loading, setLoading] = useState(true);
+  const [copiedId, setCopiedId] = useState(null);
 
   useEffect(() => {
     const fetchHistory = async () => {
       try {
         const res = await API.get('/query/history');
-        setHistory(res.data);
-      } catch (err) {
-        if (err.response?.status === 401 || err.response?.status === 403) {
-          navigate('/login');
-        } else {
-          setError("Failed to load history.");
-        }
+        setHistory(res.data || []);
+      } catch {
+        setHistory([]);
       } finally {
-        setIsLoading(false);
+        setLoading(false);
       }
     };
-
     fetchHistory();
-  }, [navigate]);
+  }, []);
+
+  const handleCopy = (id, sql) => {
+    navigator.clipboard.writeText(sql);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1600);
+  };
 
   return (
-    <div className="mx-auto max-w-4xl p-6">
-      
-      {/* Page Header */}
-      <div className="mb-8 flex items-center justify-between">
-        <div>
-          <h1 className="font-heading text-3xl font-extrabold tracking-tight text-slate-800">Query History</h1>
-          <p className="mt-1 text-sm font-medium text-slate-500">Review your past interactions with the Genie.</p>
-        </div>
-        <Link 
-          to="/dashboard" 
-          className="rounded-xl bg-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 transition-all hover:bg-slate-300"
-        >
-          &larr; Back to Workspace
-        </Link>
+    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+      <div className="mb-6">
+        <h1 className="text-lg font-semibold tracking-tight text-slate-100">
+          Query History
+        </h1>
+        <p className="text-xs text-slate-400">
+          Previously generated PostgreSQL queries saved to your account.
+        </p>
       </div>
 
-      {error && (
-        <div className="mb-6 rounded-xl border border-rose-100 bg-rose-50 p-4 text-sm font-medium text-rose-600">
-          {error}
+      {loading ? (
+        <div className="rounded-xl border border-slate-800 bg-[#111827] py-16 text-center text-sm text-slate-500">
+          Loading history...
         </div>
-      )}
-
-      {/* History Feed */}
-      {isLoading ? (
-        <div className="flex h-40 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <p className="text-sm font-medium text-slate-500">Loading your past queries...</p>
-        </div>
-      ) : history?.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 py-20 text-center">
-          <svg className="mb-4 h-12 w-12 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-          </svg>
-          <h3 className="font-heading text-lg font-bold text-slate-700">No history yet</h3>
-          <p className="mt-1 text-sm text-slate-500">Your generated SQL queries will appear here.</p>
+      ) : history.length === 0 ? (
+        <div className="rounded-xl border border-slate-800 bg-[#111827] py-16 text-center">
+          <p className="text-sm font-medium text-slate-300">No history yet</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Queries you generate in the Workspace will appear here.
+          </p>
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-4">
           {history.map((item) => (
-            <div key={item.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all hover:shadow-md">
-              
-              {/* Question Section */}
-              <div className="border-b border-slate-100 bg-slate-50/50 px-6 py-5">
-                <p className="mb-1 text-xs font-bold uppercase tracking-wider text-indigo-500">You asked</p>
-                <p className="font-heading text-base font-semibold text-slate-800">{item.user_text}</p>
-              </div>
-              
-              {/* Answer Section (Mini Code Editor) */}
-              <div className="bg-[#1e293b] px-6 py-5">
-                <div className="mb-3 flex items-center gap-2">
-                  <div className="h-2.5 w-2.5 rounded-full bg-rose-500"></div>
-                  <div className="h-2.5 w-2.5 rounded-full bg-amber-500"></div>
-                  <div className="h-2.5 w-2.5 rounded-full bg-emerald-500"></div>
-                  <span className="ml-2 font-heading text-xs font-medium text-slate-400">Generated SQL</span>
+            <div
+              key={item.id}
+              className="overflow-hidden rounded-xl border border-slate-800 bg-[#111827]"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-4 py-3">
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                    Prompt
+                  </p>
+                  <p className="mt-0.5 text-sm text-slate-200">{item.user_text}</p>
                 </div>
-                <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-emerald-400">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(item.id, item.generated_sql)}
+                  className="shrink-0 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white"
+                >
+                  {copiedId === item.id ? 'Copied' : 'Copy SQL'}
+                </button>
+              </div>
+              <div className="overflow-x-auto bg-[#0B0F17] px-4 py-3">
+                <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-emerald-300">
                   <code>{item.generated_sql}</code>
                 </pre>
               </div>
-              
             </div>
           ))}
         </div>
